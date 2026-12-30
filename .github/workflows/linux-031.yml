@@ -1,0 +1,45 @@
+name: DeskPet Linux 0.3.1
+on:
+  push:
+    tags: ['linux-v0.3.1']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and install Debian package
+        run: |
+          cd dist
+          sha256sum --check SHA256SUMS
+          sudo apt-get update -qq
+          sudo apt-get install -y ./deskpet_0.3.1_all.deb
+      - name: Test the installed application and the archive
+        run: |
+          cp linux/test_pet.py "$RUNNER_TEMP/test_pet.py"
+          PYTHONPATH=/usr/share/deskpet /usr/bin/python3 "$RUNNER_TEMP/test_pet.py" -v
+          tar -xzf dist/DeskPet-Linux-0.3.1.tar.gz -C "$RUNNER_TEMP"
+          /usr/bin/python3 "$RUNNER_TEMP/DeskPet/test_pet.py" -v
+  publish:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish verified artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum --check SHA256SUMS
+          gh release create linux-v0.3.1 --verify-tag --title 'DeskPet 0.3.1 для Linux' \
+            --notes 'Ubuntu, Debian и Linux Mint. Для установки скачайте пакет .deb и выполните `sudo apt install ./deskpet_0.3.1_all.deb`. Запуск — `deskpet`. Для запуска из архива нужны Python 3 и PyQt6. [Инструкция и особенности Wayland](https://github.com/bogdanyzz17/pet_bog/blob/linux-v0.3.1/linux/README.md).' \
+            deskpet_0.3.1_all.deb DeskPet-Linux-0.3.1.tar.gz SHA256SUMS
