@@ -5,7 +5,7 @@ import tarfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 CONTROL = f"""Package: deskpet
 Version: {VERSION}
 Architecture: all
@@ -37,7 +37,7 @@ def package():
         "usr/share/applications/deskpet.desktop": ((HERE/"deskpet.desktop").read_bytes(), 0o644),
         "usr/share/pixmaps/deskpet.png": ((HERE/"assets/deskpet.png").read_bytes(), 0o644),
     }
-    for path in ["activity.py", "deskpet.py", "assets/index.json", *[f"assets/{i}.png" for i in range(6)], "assets/deskpet.png"]:
+    for path in ["activity.py", "deskpet.py", "roaming.py", "assets/index.json", *[f"assets/{i}.png" for i in range(6)], "assets/deskpet.png"]:
         files["usr/share/deskpet/"+path] = ((HERE/path).read_bytes(), 0o644)
     dest = HERE.parent/"build"/f"deskpet_{VERSION}_all.deb"
     dest.parent.mkdir(exist_ok=True)

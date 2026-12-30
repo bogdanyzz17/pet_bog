@@ -11,6 +11,7 @@ from PyQt6.QtGui import QCursor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QToolTip, QWidget
 
 from activity import Codex, Keyboard, Sensors, active_window
+from roaming import Roaming, clamp
 
 ASSETS = Path(__file__).resolve().parent/"assets"
 DATA = json.loads((ASSETS/"index.json").read_text())
@@ -64,6 +65,14 @@ class Pet(QWidget):
             self.tray.setContextMenu(self.tray_menu)
             self.tray.activated.connect(self.tray_click)
             self.tray.show()
+        self.layout_timer = QTimer(self)
+        self.layout_timer.setSingleShot(True)
+        self.layout_timer.timeout.connect(self.refresh_layout)
+        app = QApplication.instance()
+        app.screenAdded.connect(self.watch_screen)
+        app.screenRemoved.connect(self.layout_changed)
+        for screen in app.screens():
+            self.watch_screen(screen)
         self.change(self.friend)
         self.home()
         self.timer = QTimer(self)
@@ -71,26 +80,77 @@ class Pet(QWidget):
         self.timer.start(round(1000/FPS))
         if self.x11 and s.value("typing", False, bool):
             self.toggle("typing")
-        QApplication.instance().screenRemoved.connect(lambda _: self.home())
 
     @property
     def level(self):
         return max(i for i, t in enumerate(LIMITS) if self.minutes >= t)
 
-    def home(self):
+    def watch_screen(self, screen):
+        screen.geometryChanged.connect(self.layout_changed)
+        screen.availableGeometryChanged.connect(self.layout_changed)
+        self.layout_changed()
+
+    def layout_changed(self, *_):
+        # During hotplug Qt may emit several changes before the layout settles.
+        self.layout_timer.start(100)
+
+    def refresh_layout(self):
+        areas = [screen.availableGeometry().intersected(screen.geometry())
+                 for screen in QApplication.screens()]
+        self.set_areas(areas)
+
+    def set_areas(self, areas):
+        if not any(a.width() >= self.width() and a.height() >= self.height() for a in areas):
+            # A headless display can report an empty area during startup.
+            areas = [QRect(0, 0, self.width(), self.height())]
+        self.roaming = Roaming(areas, self.size())
         self.flight = self.platform = None
+        self.pressed = self.drag = None
+        i = self.roaming.nearest(self.pos())
+        self.area = self.roaming.areas[i]
+        if self.overlay:
+            self.move(clamp(self.pos(), self.roaming.limits[i]))
+        if self.pose in ("jump", "chute", "carry"):
+            self.start("sit", 36)
+
+    def home(self):
+        self.layout_timer.stop()
         self.setFixedSize(48*self.scale, 38*self.scale)
-        screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
-        self.area = screen.availableGeometry()
+        self.refresh_layout()
+        cursor = QCursor.pos()
+        self.area = next((a for a in self.roaming.areas if a.contains(cursor)), self.area)
         if self.overlay:
             self.move(self.area.left()+int(0.7*(self.area.width()-self.width())), self.floor)
-        self.start("sit", 36)
+        if self.overlay and len(self.roaming.areas) > 1 and not self.pinned and not self.asleep:
+            self.roaming.plan(self.pos())
+        self.start("nap" if self.asleep else "sit", 36)
+
+    def walk(self):
+        if self.underMouse():
+            self.start("sit", 40)
+            return
+        if self.platform:
+            lo, hi = self.platform[1:3]
+            x = self.x()+self.direction*self.scale
+            if not lo <= x <= hi:
+                self.direction *= -1
+                self.start("sit", 40)
+            self.move(max(lo, min(x, hi)), self.y())
+            return
+        dest = self.roaming.advance(self.pos(), 3*self.scale)
+        if dest.x() != self.x():
+            self.direction = 1 if dest.x() > self.x() else -1
+        self.move(dest)
+        self.area = self.roaming.areas[self.roaming.nearest(dest)]
+        if not self.roaming.route:
+            self.start("sit", 40)
 
     @property
     def floor(self):
-        return self.area.bottom()-self.height()-2
+        return max(self.area.top(), self.area.bottom()-self.height()-2)
 
     def shutdown(self):
+        self.layout_timer.stop()
         if self.keyboard:
             self.keyboard.close()
             self.keyboard = None
@@ -207,6 +267,7 @@ class Pet(QWidget):
             self.platform = target
             self.move(max(target[1], min(target[2], self.x())), target[3])
         elif target and self.pose in ("sit", "walk"):
+            self.roaming.reset()
             self.platform = target
             self.fly("jump", QPoint(random.randint(target[1], target[2]), target[3]))
 
@@ -228,24 +289,20 @@ class Pet(QWidget):
             origin, target = self.flight
             u = min(1, self.tick/self.until)
             arc = round(220*u*(1-u)) if self.pose == "jump" else 0
-            self.move(origin + (target-origin)*u - QPoint(0, arc))
+            pos = origin + (target-origin)*u - QPoint(0, arc)
+            self.move(clamp(pos, self.roaming.limits[self.roaming.areas.index(self.area)]))
             if u >= 1:
                 self.flight = None
                 self.start("sit", 45)
         elif self.pose == "walk" and self.overlay and not self.pinned:
-            lo, hi = self.platform[1:3] if self.platform else (self.area.left(), self.area.right()+1-self.width())
-            x = self.x()+self.direction*self.scale
-            if x < lo or x > hi or self.underMouse():
-                self.direction *= -1
-                self.start("sit", 40)
-            self.move(max(lo, min(x, hi)), self.y())
+            self.walk()
         if self.tick >= self.until:
             if self.asleep:
                 self.start("nap", 180)
             elif self.pose == "coding":
                 self.start("thinking", 36)
             elif self.pose == "sit":
-                choice = random.randrange(10)
+                choice = 9 if self.roaming.route else random.randrange(10)
                 if choice < 2:
                     self.start("nap", 160)
                 elif choice == 2:
@@ -253,7 +310,7 @@ class Pet(QWidget):
                 elif self.pinned or not self.overlay:
                     self.start("sit", 90)
                 else:
-                    self.start("walk", random.randint(64, 176))
+                    self.start("walk", random.randint(64, 176) if self.platform else 60*FPS)
             else:
                 self.start("sit", random.randint(36, 90))
         self.animate()
@@ -271,11 +328,13 @@ class Pet(QWidget):
             return
         self.drag = True
         self.platform = self.flight = None
-        screen = QApplication.screenAt(event.globalPosition().toPoint()) or self.screen()
-        self.area = screen.availableGeometry()
+        self.roaming.reset()
         dest = self.origin+delta
-        self.move(max(self.area.left(), min(dest.x(), self.area.right()+1-self.width())),
-                  max(self.area.top(), min(dest.y(), self.floor)))
+        cursor = event.globalPosition().toPoint()
+        i = next((i for i, area in enumerate(self.roaming.areas) if area.contains(cursor)),
+                 self.roaming.nearest(dest))
+        self.area = self.roaming.areas[i]
+        self.move(clamp(dest, self.roaming.limits[i]))
         self.start("carry", 1)
         self.animate()
 
@@ -306,6 +365,7 @@ class Pet(QWidget):
             if key == "ledges" and not value:
                 self.home()
             if key == "pinned":
+                self.roaming.reset()
                 self.platform = self.flight = None
                 self.start("sit", 40)
         self.settings.setValue(key, value)
