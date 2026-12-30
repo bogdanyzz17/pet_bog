@@ -1,6 +1,6 @@
 # DeskPet
 
-Пиксельный напарник для macOS. Пока ты печатаешь, он тоже работает за ноутбуком. Во время перерыва он гуляет, пьёт кофе, дремлет или чинит серверную стойку.
+Пиксельный напарник для macOS и Linux. Пока ты печатаешь, он тоже работает за ноутбуком. Во время перерыва он гуляет, пьёт кофе, дремлет или чинит серверную стойку.
 
 ![Команда DeskPet за работой](docs/team.gif)
 
@@ -8,16 +8,18 @@
 
 ## Linux
 
-**DeskPet 0.3.1** для Ubuntu, Debian и Linux Mint
+**DeskPet 0.3.2** для Ubuntu, Debian и Linux Mint
 
-- [Скачать пакет .deb](https://raw.githubusercontent.com/bogdanyzz17/pet_bog/linux-v0.3.1/dist/deskpet_0.3.1_all.deb)
-- [Скачать архив .tar.gz](https://raw.githubusercontent.com/bogdanyzz17/pet_bog/linux-v0.3.1/dist/DeskPet-Linux-0.3.1.tar.gz)
-- [Контрольные суммы SHA-256](https://raw.githubusercontent.com/bogdanyzz17/pet_bog/linux-v0.3.1/dist/SHA256SUMS)
+В режиме наложения питомец гуляет между мониторами по обеим осям. При подключении и отключении экранов маршрут обновляется.
+
+- [Скачать пакет .deb](https://raw.githubusercontent.com/bogdanyzz17/pet_bog/linux-v0.3.2/dist/deskpet_0.3.2_all.deb)
+- [Скачать архив .tar.gz](https://raw.githubusercontent.com/bogdanyzz17/pet_bog/linux-v0.3.2/dist/DeskPet-Linux-0.3.2.tar.gz)
+- [Контрольные суммы SHA-256](https://raw.githubusercontent.com/bogdanyzz17/pet_bog/linux-v0.3.2/dist/SHA256SUMS)
 
 Открой терминал в папке со скачанным пакетом и выполни
 
 ```sh
-sudo apt install ./deskpet_0.3.1_all.deb
+sudo apt install ./deskpet_0.3.2_all.deb
 deskpet
 ```
 
