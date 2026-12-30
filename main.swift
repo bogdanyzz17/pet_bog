@@ -55,8 +55,12 @@ final class PetView: NSView {
     }
 }
 
+final class PetPanel: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
 final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private let panel = NSPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+    private let panel = PetPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     private let view = PetView()
     private var status: NSStatusItem!
     private var life = Life()
@@ -64,6 +68,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var typing = !UserDefaults.standard.bool(forKey:"typingDisabled")
     private var scale: CGFloat = 3
     private var area = CGRect.zero
+    private var roaming = Roaming(areas:[],size:.zero)
     private var y: CGFloat = 0
     private var hidden = false
     private var timer: Timer?
@@ -112,8 +117,9 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 place()
             } else { descend(); return }
         }
-        guard clock >= nextJump, life.pose == .walk || life.pose == .sit, style.effect == nil else { return }
+        guard !roaming.travelling, clock >= nextJump, life.pose == .walk || life.pose == .sit, style.effect == nil else { return }
         nextJump = clock + Int.random(in:450...800)
+        if ledge != nil && roaming.areas.count > 1 { descend(); return }
         if let target = edges.filter({ $0.id != ledge?.id }).randomElement() {
             flight = Flight(from:panel.frame.origin,to:CGPoint(x:CGFloat.random(in:target.x),y:target.y),target:target.id)
             ledge = target
@@ -281,8 +287,8 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         home()
         action(.love)
         say("На связи "+style.friend.name+"!")
-        NotificationCenter.default.addObserver(self,selector:#selector(home),name:NSApplication.didChangeScreenParametersNotification,object:nil)
-        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(home),name:NSWorkspace.didWakeNotification,object:nil)
+        NotificationCenter.default.addObserver(self,selector:#selector(screensChanged),name:NSApplication.didChangeScreenParametersNotification,object:nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(screensChanged),name:NSWorkspace.didWakeNotification,object:nil)
         run()
     }
     private func run() {
@@ -291,27 +297,62 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !hidden else { return }
         timer = Timer.scheduledTimer(withTimeInterval:1.0/15,repeats:true) { [weak self] _ in self?.step() }
     }
-    @objc func home() {
-        let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
-        ledge = nil; flight = nil; style.effect = nil; nextJump = clock+200
+    private func updateAreas() {
+        roaming = Roaming(areas:NSScreen.screens.map(\.visibleFrame),size:CGSize(width:48*scale,height:38*scale))
+        ledge = nil
+        flight = nil
+        style.effect = nil
+        bubble.orderOut(nil)
+        nextJump = clock+200
         if life.pose == .carry { life.react(.sit) }
-        area = screen.visibleFrame
+    }
+    @objc private func screensChanged() {
+        updateAreas()
+        guard let i = roaming.nearest(panel.frame.origin) else { panel.orderOut(nil); return }
+        area = roaming.areas[i]
+        place()
+        if !hidden { panel.orderFrontRegardless() }
+    }
+    @objc func home() {
+        updateAreas()
+        guard let first = roaming.areas.first else { panel.orderOut(nil); return }
+        land(on:roaming.areas.first(where:{ $0.contains(NSEvent.mouseLocation) }) ?? first)
+    }
+    @objc func nextScreen() {
+        updateAreas()
+        guard let i = roaming.nearest(panel.frame.origin) else { return }
+        land(on:roaming.areas[(i+1)%roaming.areas.count])
+    }
+    private func land(on screen:CGRect) {
+        area = screen
         life.x = area.minX+area.width*0.72-24*scale
         y = area.minY+3
         life.facing = -1
         place()
         if !hidden { panel.orderFrontRegardless() }
     }
-    private func place() {
-        life.x = min(bounds.upperBound,max(bounds.lowerBound,life.x))
-        y = max(area.minY,min(area.maxY-38*scale,y))
+    private func walk() {
+        let from = CGPoint(x:life.x,y:y)
+        let dest = roaming.advance(from:from,speed:3*scale)
+        if let i = roaming.nearest(dest) { area = roaming.areas[i] }
+        if dest.x != from.x { life.facing = dest.x > from.x ? 1 : -1 }
+        life.x = dest.x
+        y = dest.y
+        if !roaming.travelling { life.start(.sit,for:40) }
+        place(crossing:true)
+    }
+    private func place(crossing:Bool = false) {
+        if !crossing {
+            life.x = min(bounds.upperBound,max(bounds.lowerBound,life.x))
+            y = max(area.minY,min(area.maxY-38*scale,y))
+        }
         let frame = CGRect(x:life.x.rounded(),y:y.rounded(),width:48*scale,height:38*scale)
         if panel.frame != frame { panel.setFrame(frame,display:false) }
         view.frame = CGRect(origin:.zero,size:frame.size)
     }
     func drag(to origin: CGPoint,cursor: CGPoint) {
-        if let screen = NSScreen.screens.first(where: { $0.frame.contains(cursor) }) { area = screen.visibleFrame }
+        roaming.reset()
+        if let screen = roaming.areas.first(where:{ $0.contains(cursor) }) { area = screen }
         flight = nil; ledge = nil; style.effect = nil; bubble.orderOut(nil); nextJump = clock+450
         life.start(.carry,for:1)
         life.x = origin.x
@@ -348,8 +389,9 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         behaviour(mouse,over:over)
         if flight != nil { fly(); return }
         let was = life.x
-        life.advance(bounds:bounds,scale:scale)
-        if life.x != was { place() }
+        life.advance(bounds:bounds,scale:scale,roaming:ledge == nil)
+        if life.pose == .walk && ledge == nil && !life.pinned && flight == nil { walk() }
+        else if life.x != was { place() }
         if style.effect == .yawn && style.age == 40 { life.start(.nap,for:150) }
         paint()
     }
@@ -383,6 +425,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 item.state = Int(scale) == n ? .on : .off
             }
             menu.addItem(withTitle:"Размер",action:nil,keyEquivalent:"").submenu = sizes
+            if roaming.areas.count > 1 { add("На следующий экран",#selector(nextScreen)) }
             add("Вернуть к Dock",#selector(home))
             add("Скрыть питомца",#selector(toggle))
         }
@@ -402,13 +445,12 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if life.pose == .nap { action(.sit) }
         else { life.asleep = true; life.start(.nap,for:1200); paint() }
     }
-    @objc func pin() { life.pinned.toggle(); if life.pinned { ledge = nil }; action(.sit) }
+    @objc func pin() { life.pinned.toggle(); if life.pinned { ledge = nil; roaming.reset(); place() }; action(.sit) }
     @objc func resize(_ item:NSMenuItem) {
-        if ledge != nil || flight != nil { home() }
         life.x += 24*(scale-CGFloat(item.tag))
         scale = CGFloat(item.tag)
         UserDefaults.standard.set(item.tag,forKey:"scale")
-        place()
+        screensChanged()
         view.needsDisplay = true
     }
     @objc func toggle() {

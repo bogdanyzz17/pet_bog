@@ -23,10 +23,10 @@ struct Life {
         if pose != .coding { start(.coding,for:9) }
         else { until = tick + 9 }
     }
-    mutating func advance(bounds: ClosedRange<CGFloat>, scale: CGFloat) {
+    mutating func advance(bounds: ClosedRange<CGFloat>, scale: CGFloat, roaming: Bool = false) {
         if pose == .carry { return }
         tick += 1
-        if pose == .walk {
+        if pose == .walk && !roaming {
             x += CGFloat(facing) * scale
             if !bounds.contains(x) {
                 x = min(bounds.upperBound,max(bounds.lowerBound,x))
@@ -43,7 +43,7 @@ struct Life {
                 if Int.random(in:0..<3) == 0 { facing *= -1 }
                 if x <= bounds.lowerBound { facing = 1 }
                 if x >= bounds.upperBound { facing = -1 }
-                start(.walk,for:Int.random(in:64...176))
+                start(.walk,for:roaming ? 900 : Int.random(in:64...176))
             } else { start(.sit,for:95) }
         } else { start(.sit,for:Int.random(in:36...90)) }
     }

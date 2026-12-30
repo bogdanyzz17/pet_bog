@@ -1,6 +1,45 @@
 import Foundation
+import CoreGraphics
 @main struct Check {
+    static func checkScreens() {
+        let base = CGRect(x:0,y:0,width:1500,height:1000)
+        let left = CGRect(x:-1200,y:-250,width:1200,height:800)
+        let top = CGRect(x:180,y:1000,width:1280,height:1080)
+        let lower = CGRect(x:0,y:-900,width:1400,height:900)
+        let right = CGRect(x:1500,y:300,width:1080,height:1920)
+        let stacked = [CGRect(x:0,y:78,width:1470,height:845),CGRect(x:-1009,y:956,width:3440,height:1440)]
+        for areas in [[base],[base,left],[base,top],stacked,[base,left,top,lower,right]] {
+            for scale in 2...5 {
+                let size = CGSize(width:48*scale,height:38*scale)
+                var route = Roaming(areas:areas,size:size)
+                var pos = areas[0].origin
+                var visited = Set<Int>()
+                for _ in 0..<12000 {
+                    let before = pos
+                    pos = route.advance(from:pos,speed:CGFloat(scale*3))
+                    if areas != stacked { precondition(hypot(pos.x-before.x,pos.y-before.y) <= CGFloat(3*scale)+0.01) }
+                    let box = CGRect(origin:pos,size:size)
+                    let covered = areas.reduce(CGFloat.zero) { total, area in
+                        let part = box.intersection(area)
+                        return total + part.width*part.height
+                    }
+                    precondition(abs(covered-size.width*size.height) < 0.1)
+                    if !route.travelling {
+                        visited.insert(route.nearest(pos)!)
+                        if visited.count == areas.count { break }
+                    }
+                }
+                precondition(visited.count == areas.count)
+                route.reset()
+                precondition(!route.travelling)
+                let single = Roaming(areas:[base,base],size:size)
+                precondition(single.areas.count == 1 && single.nearest(pos) == 0)
+            }
+        }
+        print("Roaming OK: 1–5 screens, offsets, gaps, four sizes")
+    }
     static func main() throws {
+        checkScreens()
         for f in Friend.allCases {
             for fx in Effect.allCases {
                 for t in [0,5,20,39] {
