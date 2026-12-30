@@ -8,7 +8,20 @@
 
 ## Linux
 
-[Установка на Ubuntu, Debian и Mint, особенности X11 и Wayland](linux/README.md). Готовые спрайты в linux/assets позволяют запускать приложение без Swift.
+**DeskPet 0.3.1** для Ubuntu, Debian и Linux Mint
+
+- [Скачать пакет .deb](https://raw.githubusercontent.com/bogdanyzz17/pet_bog/linux-v0.3.1/dist/deskpet_0.3.1_all.deb)
+- [Скачать архив .tar.gz](https://raw.githubusercontent.com/bogdanyzz17/pet_bog/linux-v0.3.1/dist/DeskPet-Linux-0.3.1.tar.gz)
+- [Контрольные суммы SHA-256](https://raw.githubusercontent.com/bogdanyzz17/pet_bog/linux-v0.3.1/dist/SHA256SUMS)
+
+Открой терминал в папке со скачанным пакетом и выполни
+
+```sh
+sudo apt install ./deskpet_0.3.1_all.deb
+deskpet
+```
+
+[Запуск из архива, настройки и особенности X11 и Wayland](linux/README.md). На Linux Swift не требуется.
 
 ## Сборка на macOS
 
