@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=DeskPet
+Comment=Animated desktop coding companion
+Comment[ru]=Пиксельный напарник для рабочего стола
+Exec=/usr/bin/deskpet
+Icon=deskpet
+Terminal=false
+Categories=Game;Amusement;
+StartupNotify=false
